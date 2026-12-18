@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/settings.dart';
 import '../services/notifications.dart';
+import '../services/updates.dart';
 import 'location_screen.dart';
+import 'update_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.settings});
@@ -96,6 +98,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 await NotificationService.requestPermissions();
                 await NotificationService.rescheduleAll(s);
               },
+            ),
+            const Divider(),
+            FutureBuilder<String>(
+              future: UpdateService.currentVersion(),
+              builder: (context, snap) => ListTile(
+                leading: const Icon(Icons.system_update_outlined),
+                title: const Text('فحص التحديثات'),
+                subtitle: Text('النسخة الحالية ${snap.data ?? ''}'),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  messenger.showSnackBar(
+                      const SnackBar(content: Text('بدوّر على تحديث...')));
+                  final u = await UpdateService.check(force: true);
+                  if (!context.mounted) return;
+                  messenger.hideCurrentSnackBar();
+                  if (u != null) {
+                    await showUpdateDialog(context, u);
+                  } else {
+                    messenger.showSnackBar(const SnackBar(
+                        content: Text('عندك آخر نسخة، أو مفيش نت دلوقتي')));
+                  }
+                },
+              ),
             ),
           ],
         ),

@@ -8,7 +8,9 @@ import '../data/settings.dart';
 import '../models/prayer.dart';
 import '../services/notifications.dart';
 import '../services/prayer_times.dart';
+import '../services/updates.dart';
 import 'settings_screen.dart';
+import 'update_dialog.dart';
 
 /// الشاشة الرئيسية "يومي": الصلاة الجاية وتسجيل الصلوات الخمس.
 class TodayScreen extends StatefulWidget {
@@ -25,6 +27,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   bool _yesterday = false;
   DateTime _now = DateTime.now();
   Timer? _ticker;
+  AppUpdate? _update;
 
   final _timeFmt = DateFormat('h:mm a', 'ar');
 
@@ -44,6 +47,12 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     });
     _load();
     NotificationService.rescheduleAll(widget.settings);
+    _checkUpdate();
+  }
+
+  Future<void> _checkUpdate() async {
+    final u = await UpdateService.check();
+    if (mounted) setState(() => _update = u);
   }
 
   @override
@@ -61,6 +70,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       _now = DateTime.now();
       _load();
       NotificationService.rescheduleAll(widget.settings);
+      _checkUpdate();
     }
   }
 
@@ -186,6 +196,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (_update != null) UpdateBanner(update: _update!),
             Card(
               color: theme.colorScheme.primaryContainer,
               child: Padding(

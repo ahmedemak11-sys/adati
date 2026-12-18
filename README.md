@@ -17,3 +17,13 @@ flutter pub get
 flutter test
 flutter build apk --release
 ```
+
+## التحديثات
+
+التطبيق بيشيّك (لما يلاقي نت، مرة كل 6 ساعات) على آخر Release في المستودع العام `ahmedemak11-sys/adati-releases`. لو رقم البناء أكبر من النسخة المتثبتة، بيظهر كارت "فيه نسخة جديدة" بزرار ينزّل الـ APK ويفتح شاشة التثبيت.
+
+لنشر نسخة جديدة:
+
+1. زوّد `version` في `pubspec.yaml` (رقم البناء بعد `+` لازم يزيد).
+2. ابني بنفس مفتاح التوقيع: `flutter build apk --release --split-per-abi --target-platform android-arm64`.
+3. اعمل Release في `adati-releases` بـ tag على شكل `v1.1.0+2`، واكتب فيه اللي اتغير بالعربي، وارفع ملف `app-arm64-v8a-release.apk`.
