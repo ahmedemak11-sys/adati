@@ -14,8 +14,12 @@ import '../services/notifications.dart';
 import '../services/prayer_times.dart';
 import '../services/progress.dart';
 import '../services/updates.dart';
+import '../services/logging.dart';
+import '../services/quran.dart';
+import 'habit_detail_screen.dart';
 import 'habit_edit_sheet.dart';
 import 'prayer_actions.dart';
+import 'quran_log_sheet.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
 import 'update_dialog.dart';
@@ -36,6 +40,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   DateTime _now = DateTime.now();
   Timer? _ticker;
   AppUpdate? _update;
+  Map<String, Map<int, int>> _habitWeek = {};
 
   final _timeFmt = DateFormat('h:mm a', 'ar');
   final _dateFmt = DateFormat('EEEE، d MMMM', 'ar');
@@ -87,7 +92,14 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
   Future<void> _load() async {
     final s = await ProgressService(settings).summary(_today);
-    if (mounted) setState(() => _summary = s);
+    final w = await AppDatabase.instance.habitValuesBetween(
+        dayKey(_today.subtract(const Duration(days: 6))), dayKey(_today));
+    if (mounted) {
+      setState(() {
+        _summary = s;
+        _habitWeek = w;
+      });
+    }
   }
 
   String _countdown(Duration d) {
@@ -158,6 +170,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             _header(theme, s),
             SectionHeader('صلوات النهارده'),
             _prayerRow(s),
+            _hint('اضغط على الصلاة لما تصليها، ولو عاوز تختار (متأخر، قضاء…) اضغط ضغطة طويلة'),
             SectionHeader('مهام النهارده'),
             if (s != null) ..._tasks(s),
             SectionHeader(
@@ -169,6 +182,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               ),
             ),
             if (s != null) ..._habits(s),
+            if (s != null && s.habitsDue.isNotEmpty)
+              _hint('اضغط على العادة عشان تسجّلها، وضغطة طويلة تفتح تفاصيلها وتقويمها'),
           ],
         ),
       ),
@@ -285,6 +300,36 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _hint(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+        child: Text(text,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      );
+
+  Future<void> _quickAzkar(AzkarCategory c, String name) async {
+    HapticFeedback.mediumImpact();
+    final day = dayKey(_today);
+    final before = await AppDatabase.instance.azkarDone(day);
+    await QuickLog.azkarCategory(settings, c, day, true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('سجّلت $name كاملة، تقبّل الله'),
+        action: SnackBarAction(
+          label: 'تراجع',
+          onPressed: () async {
+            for (final z in await AppDatabase.instance.azkar(c)) {
+              await AppDatabase.instance.setZikrDone(day, z.id, before[z.id] ?? 0);
+            }
+            AppEvents.changed();
+            NotificationService.rescheduleAll(settings);
+          },
+        ),
+      ));
+  }
+
   void _openAzkar(AzkarCategory c) => Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ZikrSessionScreen(category: c, settings: settings)));
 
@@ -300,6 +345,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       value: s.morningTotal == 0 ? 0 : s.morningDone / s.morningTotal,
       done: s.morningComplete,
       onTap: () => _openAzkar(AzkarCategory.morning),
+      onQuickDone: () => _quickAzkar(AzkarCategory.morning, 'أذكار الصباح'),
     );
     final evening = _TaskCard(
       icon: Icons.nights_stay_rounded,
@@ -311,6 +357,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       value: s.eveningTotal == 0 ? 0 : s.eveningDone / s.eveningTotal,
       done: s.eveningComplete,
       onTap: () => _openAzkar(AzkarCategory.evening),
+      onQuickDone: () => _quickAzkar(AzkarCategory.evening, 'أذكار المساء'),
     );
     return [
       if (morningTime) morning else evening,
@@ -321,10 +368,12 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         title: 'ورد القرآن',
         subtitle: s.quranComplete
             ? 'قريت ${arNum(s.quranPages)} صفحة، ما شاء الله'
-            : '${arNum(s.quranPages)} من ${arNum(s.quranTarget)} صفحة',
+            : '${arNum(s.quranPages)} من ${arNum(s.quranTarget)} صفحة · '
+                'من ص ${arNum(QuranService(settings).wirdRange(s.quranPages).$1)} '
+                'لـ ${arNum(QuranService(settings).wirdRange(s.quranPages).$2)}',
         value: s.quranTarget == 0 ? 0 : s.quranPages / s.quranTarget,
         done: s.quranComplete,
-        onTap: () => AppEvents.tab.value = 3,
+        onTap: () => showQuranLogSheet(context, settings, _today),
       ),
       const SizedBox(height: 10),
       if (s.wirdTotal > 0) ...[
@@ -338,6 +387,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           value: s.wirdDone / s.wirdTotal,
           done: s.wirdComplete,
           onTap: () => _openAzkar(AzkarCategory.personal),
+          onQuickDone: () => _quickAzkar(AzkarCategory.personal, 'وردك'),
         ),
         const SizedBox(height: 10),
       ],
@@ -394,7 +444,16 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             AppEvents.changed();
             NotificationService.rescheduleAll(settings);
           },
-          onEdit: () => showHabitEditor(context, settings, habit: h),
+          week: [
+            for (var i = 6; i >= 0; i--)
+              () {
+                final d = _today.subtract(Duration(days: i));
+                if (!h.isDueOn(d)) return null;
+                return (_habitWeek[dayKey(d)]?[h.id] ?? 0) >= h.target;
+              }(),
+          ],
+          onEdit: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => HabitDetailScreen(habit: h, settings: settings))),
         ),
         const SizedBox(height: 10),
       ],
@@ -489,6 +548,7 @@ class _TaskCard extends StatelessWidget {
     required this.value,
     required this.done,
     required this.onTap,
+    this.onQuickDone,
   });
   final IconData icon;
   final Color color;
@@ -496,6 +556,7 @@ class _TaskCard extends StatelessWidget {
   final double value;
   final bool done;
   final VoidCallback onTap;
+  final VoidCallback? onQuickDone;
 
   @override
   Widget build(BuildContext context) {
@@ -522,6 +583,16 @@ class _TaskCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (!done && onQuickDone != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: IconButton(
+                    tooltip: 'خلصتها كلها',
+                    onPressed: onQuickDone,
+                    icon: const Icon(Icons.done_all_rounded),
+                    color: AppColors.onTime,
+                  ),
+                ),
               ProgressRing(
                 value: value,
                 size: 42,
@@ -546,9 +617,13 @@ class _HabitTile extends StatelessWidget {
     required this.value,
     required this.onChanged,
     required this.onEdit,
+    required this.week,
   });
   final Habit habit;
   final int value;
+
+  /// آخر ٧ أيام (الأقدم الأول): true اتعملت، false فاتت، null مش من أيامها.
+  final List<bool?> week;
   final ValueChanged<int> onChanged;
   final VoidCallback onEdit;
 
@@ -586,6 +661,31 @@ class _HabitTile extends StatelessWidget {
                       Text(
                           '${arNum(value)} من ${arNum(habit.target)} ${habit.unit}'.trim(),
                           style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                    const SizedBox(height: 6),
+                    Row(children: [
+                      for (final (i, d) in week.indexed)
+                        Container(
+                          width: 9,
+                          height: 9,
+                          margin: const EdgeInsetsDirectional.only(end: 4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: d == true
+                                ? color
+                                : d == false
+                                    ? theme.colorScheme.outlineVariant
+                                        .withValues(alpha: i == 6 ? 0.9 : 0.6)
+                                    : Colors.transparent,
+                            border: d == null
+                                ? Border.all(color: theme.colorScheme.outlineVariant, width: 1)
+                                : null,
+                          ),
+                        ),
+                      const SizedBox(width: 2),
+                      Text('آخر ٧ أيام',
+                          style: TextStyle(
+                              fontSize: 10.5, color: theme.colorScheme.onSurfaceVariant)),
+                    ]),
                   ],
                 ),
               ),

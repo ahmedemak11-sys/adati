@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,8 +6,8 @@ import '../data/settings.dart';
 import '../models/entities.dart';
 import '../models/prayer.dart';
 import '../services/app_events.dart';
-import '../services/notifications.dart';
 import '../services/quran.dart';
+import 'quran_log_sheet.dart';
 import 'theme.dart';
 
 /// تبويب القرآن: الورد اليومي وتقدم الختمة. القراءة من مصحفك، والتطبيق بيتابع بس.
@@ -53,182 +52,6 @@ class _QuranScreenState extends State<QuranScreen> {
     }
   }
 
-  Future<void> _changed() async {
-    AppEvents.changed();
-    NotificationService.rescheduleAll(s);
-    await _load();
-  }
-
-  Future<void> _logSheet() async {
-    final pageCtrl = TextEditingController();
-    final result = await showModalBottomSheet<(String, int)>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('سجّل قراءتك',
-                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            Text(
-              s.quranPosition == 0
-                  ? 'لسه ما بدأتش الختمة'
-                  : 'كنت واقف عند صفحة ${arNum(s.quranPosition)} (الجزء ${arNum(juzOfPage(s.quranPosition))})',
-              style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 16),
-            const Text('قريت كام صفحة؟', style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final n in [1, 2, 5, 10, 20])
-                  ActionChip(
-                    label: Text('+${arNum(n)}${n == 20 ? ' (جزء)' : ''}'),
-                    onPressed: () => Navigator.pop(ctx, ('pages', n)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text('أو وصلت لصفحة رقم:', style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: pageCtrl,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(hintText: 'من ١ لـ ٦٠٤'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  onPressed: () {
-                    final p = int.tryParse(pageCtrl.text);
-                    if (p != null && p >= 1 && p <= quranPages) {
-                      Navigator.pop(ctx, ('until', p));
-                    }
-                  },
-                  child: const Text('سجّل'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-    if (result == null) return;
-    HapticFeedback.mediumImpact();
-    final q = QuranService(s);
-    final khatmasBefore = s.khatmas;
-    if (result.$1 == 'pages') {
-      await q.readPages(_date, result.$2);
-    } else {
-      await q.readUntil(_date, result.$2);
-    }
-    await _changed();
-    if (mounted && s.khatmas > khatmasBefore) {
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          icon: const Icon(Icons.celebration_rounded, color: AppColors.gold, size: 40),
-          title: const Text('مبروك ختمت القرآن!'),
-          content: Text(
-              'دي الختمة رقم ${arNum(s.khatmas)}. اللهم ارحمني بالقرآن واجعله لي إمامًا ونورًا وهدى ورحمة.',
-              textAlign: TextAlign.center),
-          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('آمين'))],
-        ),
-      );
-    }
-  }
-
-  Future<void> _settingsSheet() async {
-    var target = s.quranDailyPages;
-    var reminder = s.quranReminder;
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          final remaining = quranPages - s.quranPosition;
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('هدف القرآن',
-                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                const SizedBox(height: 12),
-                const Text('صفحات كل يوم', style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final n in [5, 10, 20, 40])
-                    ChoiceChip(
-                      label: Text(n == 20 ? 'جزء (٢٠)' : n == 40 ? 'جزءين (٤٠)' : '${arNum(n)} صفحات'),
-                      selected: target == n,
-                      onSelected: (_) => setSheet(() => target = n),
-                    ),
-                ]),
-                const SizedBox(height: 12),
-                const Text('أو اختار هتختم في قد إيه', style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final d in [7, 15, 30, 60])
-                    ActionChip(
-                      label: Text('${arNum(d)} يوم'),
-                      onPressed: () => setSheet(() => target = (remaining / d).ceil().clamp(1, 604)),
-                    ),
-                ]),
-                const SizedBox(height: 8),
-                Text('الهدف دلوقتي: ${arNum(target)} صفحة يوميًا، هتختم بعد حوالي ${arNum((remaining / target).ceil())} يوم',
-                    style: TextStyle(color: Theme.of(ctx).colorScheme.primary, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('تذكير يومي'),
-                  subtitle: Text(AppSettings.parseTime(reminder) == null ? 'مقفول' : 'الساعة $reminder'),
-                  value: AppSettings.parseTime(reminder) != null,
-                  onChanged: (v) async {
-                    if (!v) return setSheet(() => reminder = '');
-                    final t = await showTimePicker(
-                        context: ctx, initialTime: const TimeOfDay(hour: 20, minute: 0));
-                    if (t != null) setSheet(() => reminder = AppSettings.formatTime(t.hour, t.minute));
-                  },
-                ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                  onPressed: () async {
-                    await s.setQuranDailyPages(target);
-                    await s.setQuranReminder(reminder);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                  child: const Text('احفظ'),
-                ),
-                if (_today != null)
-                  TextButton(
-                    onPressed: () async {
-                      await QuranService(s).undoDay(_date);
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
-                    child: const Text('امسح قراءة النهارده (لو سجلت غلط)'),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-    await _changed();
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -238,11 +61,15 @@ class _QuranScreenState extends State<QuranScreen> {
     final remaining = quranPages - pos;
     final daysLeft = (remaining / target).ceil();
     final finish = DateTime.now().add(Duration(days: daysLeft));
+    final (from, to) = QuranService(s).wirdRange(pages);
     return Scaffold(
       appBar: AppBar(
         title: const Text('القرآن'),
         actions: [
-          IconButton(onPressed: _settingsSheet, icon: const Icon(Icons.tune_rounded)),
+          IconButton(
+              tooltip: 'غيّر وردك',
+              onPressed: () => showQuranGoalSheet(context, s),
+              icon: const Icon(Icons.tune_rounded)),
         ],
       ),
       body: ListView(
@@ -270,6 +97,20 @@ class _QuranScreenState extends State<QuranScreen> {
                                 : 'فاضلك ${arNum(target - pages)} صفحة',
                             style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w700),
                           ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'من صفحة ${arNum(from)} لصفحة ${arNum(to)}\n'
+                              '${juzLabel(from)}${juzOfPage(to) != juzOfPage(from) ? ' – ${juzLabel(to)}' : ''}',
+                              style: const TextStyle(
+                                  color: Colors.white, fontWeight: FontWeight.w600, height: 1.5),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -290,11 +131,48 @@ class _QuranScreenState extends State<QuranScreen> {
                     foregroundColor: AppColors.deep,
                     minimumSize: const Size.fromHeight(50),
                   ),
-                  onPressed: _logSheet,
+                  onPressed: () => showQuranLogSheet(context, s, _date),
                   icon: const Icon(Icons.bookmark_added_rounded),
                   label: const Text('قريت، سجّل'),
                 ),
               ],
+            ),
+          ),
+          SectionHeader('هدفك'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => showQuranGoalSheet(context, s),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    const IconBadge(Icons.flag_rounded, color: AppColors.gold),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${arNum(target)} صفحة كل يوم${target == 20 ? ' (جزء)' : ''}',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                          const SizedBox(height: 2),
+                          Text(
+                            AppSettings.parseTime(s.quranReminder) == null
+                                ? 'من غير تذكير'
+                                : 'بيفكرك الساعة ${prettyTime(s.quranReminder)}',
+                            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: () => showQuranGoalSheet(context, s),
+                      icon: const Icon(Icons.edit_rounded, size: 18),
+                      label: const Text('غيّر'),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
           SectionHeader('الختمة'),

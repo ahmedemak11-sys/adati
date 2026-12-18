@@ -51,6 +51,20 @@ class QuranService {
     await settings.setQuranPosition(newPos == quranPages ? 0 : newPos);
   }
 
+  /// عدّل مكانك في المصحف من غير ما يتحسب قراءة (لو بتبدأ أو بتصحح).
+  Future<void> setPosition(int page) =>
+      settings.setQuranPosition(page.clamp(0, quranPages - 1));
+
+  /// ورد يوم: من صفحة كام لصفحة كام، على حسب مكانك أول اليوم والهدف اليومي.
+  /// [readToday] الصفحات اللي اتقرت النهارده (عشان نعرف كنت فين الصبح).
+  (int, int) wirdRange(int readToday) {
+    var start = settings.quranPosition - readToday + 1;
+    if (start < 1) start += quranPages;
+    var end = start + settings.quranDailyPages - 1;
+    if (end > quranPages) end -= quranPages;
+    return (start, end);
+  }
+
   /// امسح قراءة النهارده ورجّع مكانك زي ما كان الصبح.
   Future<void> undoDay(DateTime date) async {
     final day = dayKey(date);

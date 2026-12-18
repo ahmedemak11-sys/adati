@@ -7,6 +7,7 @@ import 'package:adati/data/settings.dart';
 import 'package:adati/models/entities.dart';
 import 'package:adati/models/prayer.dart';
 import 'package:adati/services/app_events.dart';
+import 'package:adati/ui/habit_detail_screen.dart';
 import 'package:adati/ui/home_shell.dart';
 import 'package:adati/ui/theme.dart';
 import 'package:adati/ui/zikr_session_screen.dart';
@@ -106,6 +107,22 @@ void main() {
         final hs = await db.habits();
         await db.setHabitValue(today, hs.first.id!, 1);
         await db.setHabitValue(today, hs.last.id!, 2);
+        final evening = await db.azkar(AzkarCategory.evening);
+        for (var i = 1; i <= 20; i++) {
+          final d = dayKey(now.subtract(Duration(days: i)));
+          if (i % 4 != 0) await db.setHabitValue(d, hs.first.id!, 1);
+          if (i % 3 == 0) await db.setHabitValue(d, hs.last.id!, 4);
+          if (i % 5 != 0) {
+            for (final z in morning) {
+              await db.setZikrDone(d, z.id, z.count);
+            }
+          }
+          if (i % 2 == 0) {
+            for (final z in evening) {
+              await db.setZikrDone(d, z.id, z.count);
+            }
+          }
+        }
       });
 
       await tester.pumpWidget(MaterialApp(
@@ -125,6 +142,45 @@ void main() {
         }
         await _shot(tester, 'tab$tab$suffix');
       }
+      // شاشة تقدمي كاملة بالطول: أسبوع، شهر، يوم.
+      Future<void> settle([int n = 30]) async {
+        for (var i = 0; i < n; i++) {
+          await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 150)));
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+      tester.view.physicalSize = const Size(1080, 6200);
+      AppEvents.tab.value = 4;
+      await settle();
+      await _shot(tester, 'progress_week$suffix');
+      await tester.tap(find.text('شهر'));
+      await settle();
+      await _shot(tester, 'progress_month$suffix');
+      await tester.tap(find.text('يوم'));
+      await settle();
+      await _shot(tester, 'progress_day$suffix');
+      await tester.tap(find.text('أسبوع'));
+      await settle();
+      AppEvents.tab.value = 3;
+      tester.view.physicalSize = const Size(1080, 3400);
+      await settle();
+      await _shot(tester, 'quran_full$suffix');
+      AppEvents.tab.value = 0;
+      await settle();
+      await _shot(tester, 'today_full$suffix');
+      tester.view.physicalSize = const Size(1080, 2340);
+      final habit = (await tester.runAsync(() => AppDatabase.instance.habits()))!.first;
+      await tester.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: buildTheme(dark ? Brightness.dark : Brightness.light),
+        home: RepaintBoundary(
+            key: _key, child: HabitDetailScreen(habit: habit, settings: settings)),
+      ));
+      await settle(8);
+      await _shot(tester, 'habit$suffix');
       // جلسة أذكار.
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
