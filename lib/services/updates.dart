@@ -29,7 +29,9 @@ class UpdateService {
 
   static const _base =
       'https://raw.githubusercontent.com/ahmedemak11-sys/adati-releases/main/';
-  static const _checkEvery = Duration(hours: 6);
+  /// التطبيق بيفحص كل ما يتفتح أو يرجعله، والمدة دي بس عشان مايكررش الفحص
+  /// لو اتقفل واتفتح بسرعة.
+  static const _checkEvery = Duration(minutes: 2);
 
   /// يحوّل محتوى latest.json لتحديث، أو null لو الملف مش سليم.
   static AppUpdate? parseManifest(String body) {
@@ -59,7 +61,7 @@ class UpdateService {
       final res = await http
           .get(Uri.parse('${_base}latest.json?t=$now'))
           .timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) return null;
+      if (res.statusCode != 200) return await _cached(prefs);
       final update = parseManifest(res.body);
       await prefs.setInt('lastUpdateCheck', now);
       if (update == null) {
@@ -76,7 +78,7 @@ class UpdateService {
           }));
       return await _isNewer(update) ? update : null;
     } catch (_) {
-      return null; // مفيش نت أو GitHub مش متاح: نكمل عادي.
+      return await _cached(prefs); // مفيش نت: نعرض آخر تحديث عرفناه لو فيه.
     }
   }
 
