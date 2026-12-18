@@ -19,30 +19,32 @@ class AppUpdate {
   final String notes;
 }
 
-/// فحص التحديثات من GitHub Releases. لو مفيش نت، بيرجع null بهدوء
-/// والتطبيق يفضل شغال عادي.
+/// فحص التحديثات من المستودع العام adati-releases. لو مفيش نت، بيرجع null
+/// بهدوء والتطبيق يفضل شغال عادي.
 ///
-/// كل نسخة بتتنشر بـ tag على شكل v1.1.0+2 (الرقم بعد + هو رقم البناء)
-/// ومعاها ملف .apk.
+/// المستودع فيه ملف latest.json على الشكل ده:
+/// {"version": "1.1.0", "build": 2, "apk": "apks/adati-1.1.0.apk", "notes": "..."}
 class UpdateService {
   UpdateService._();
 
-  static const _latestUrl =
-      'https://api.github.com/repos/ahmedemak11-sys/adati-releases/releases/latest';
+  static const _base =
+      'https://raw.githubusercontent.com/ahmedemak11-sys/adati-releases/main/';
   static const _checkEvery = Duration(hours: 6);
 
-  /// رقم البناء من الـ tag، مثلًا v1.1.0+2 ترجع 2.
-  static int? buildFromTag(String tag) {
-    final plus = tag.lastIndexOf('+');
-    if (plus < 0) return null;
-    return int.tryParse(tag.substring(plus + 1));
-  }
-
-  static String versionFromTag(String tag) {
-    var v = tag.startsWith('v') ? tag.substring(1) : tag;
-    final plus = v.indexOf('+');
-    if (plus >= 0) v = v.substring(0, plus);
-    return v;
+  /// يحوّل محتوى latest.json لتحديث، أو null لو الملف مش سليم.
+  static AppUpdate? parseManifest(String body) {
+    try {
+      final j = jsonDecode(body) as Map<String, dynamic>;
+      final apk = j['apk'] as String;
+      return AppUpdate(
+        versionName: j['version'] as String,
+        buildNumber: (j['build'] as num).toInt(),
+        apkUrl: apk.startsWith('http') ? apk : '$_base$apk',
+        notes: (j['notes'] as String? ?? '').trim(),
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   /// [force] بيتجاهل المدة بين كل فحص والتاني (للفحص اليدوي من الإعدادات).
@@ -55,26 +57,15 @@ class UpdateService {
     }
     try {
       final res = await http
-          .get(Uri.parse(_latestUrl),
-              headers: {'Accept': 'application/vnd.github+json'})
+          .get(Uri.parse('${_base}latest.json?t=$now'))
           .timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return null;
-      final json = jsonDecode(res.body) as Map<String, dynamic>;
-      final tag = json['tag_name'] as String? ?? '';
-      final build = buildFromTag(tag);
-      final assets = (json['assets'] as List? ?? []).cast<Map<String, dynamic>>();
-      final apk = assets.where((a) => (a['name'] as String).endsWith('.apk'));
+      final update = parseManifest(res.body);
       await prefs.setInt('lastUpdateCheck', now);
-      if (build == null || apk.isEmpty) {
+      if (update == null) {
         await prefs.remove('pendingUpdate');
         return null;
       }
-      final update = AppUpdate(
-        versionName: versionFromTag(tag),
-        buildNumber: build,
-        apkUrl: apk.first['browser_download_url'] as String,
-        notes: (json['body'] as String? ?? '').trim(),
-      );
       await prefs.setString(
           'pendingUpdate',
           jsonEncode({
