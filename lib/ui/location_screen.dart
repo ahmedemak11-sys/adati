@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/cities.dart';
 import '../data/settings.dart';
 import '../services/notifications.dart';
-import 'today_screen.dart';
+import 'home_shell.dart';
 
 /// اختيار الموقع: بالـ GPS (شغال من غير نت) أو من لستة المدن.
 class LocationScreen extends StatefulWidget {
@@ -27,7 +27,7 @@ class _LocationScreenState extends State<LocationScreen> {
     if (!mounted) return;
     if (widget.firstRun) {
       Navigator.of(context).pushReplacement(MaterialPageRoute(
-          builder: (_) => TodayScreen(settings: widget.settings)));
+          builder: (_) => HomeShell(settings: widget.settings)));
     } else {
       Navigator.of(context).pop(true);
     }
